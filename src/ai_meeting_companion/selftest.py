@@ -15,7 +15,7 @@ Check = Callable[[], str]
 
 MODULES = [
     "PyQt6.QtWidgets", "faster_whisper", "ctranslate2", "sounddevice", "pyaudiowpatch", "mss", "pytesseract",
-    "pynput.keyboard", "sqlalchemy.dialects.postgresql", "psycopg", "langchain_anthropic", "anthropic", "dotenv",
+    "pynput.keyboard", "sqlite3", "sqlalchemy.dialects.sqlite", "sqlalchemy.dialects.postgresql", "psycopg", "langchain_anthropic", "anthropic", "dotenv",
 ]
 PROMPTS = ["conversor", "screen_analyzer", "chat", "shared_memory"]
 
@@ -90,13 +90,16 @@ def _database() -> str:
 
     if find_env_file() is None:
         raise RuntimeError("skipped: no .env")
-    engine = create_engine(load_settings(require_api_key=False).db.url())
+    db = load_settings(require_api_key=False).db
+    if db.is_sqlite:
+        db.sqlite_file().parent.mkdir(parents=True, exist_ok=True)
+    engine = create_engine(db.url())
     try:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
     finally:
         engine.dispose()
-    return "PostgreSQL reachable"
+    return f"{db.describe()} reachable"
 
 
 CHECKS: list[tuple[str, Check]] = [

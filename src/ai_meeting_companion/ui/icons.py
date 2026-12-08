@@ -41,11 +41,27 @@ def _draw(name: str, p: QPainter, color: QColor) -> None:
     elif name == "quit":  # power symbol
         p.drawArc(QRectF(2.5, 3, 11, 11), 120 * 16, 300 * 16)
         p.drawLine(QPointF(8, 1.8), QPointF(8, 8))
+    elif name == "eye":  # screen-share visibility status
+        path = QPainterPath(QPointF(1.5, 8))
+        path.quadTo(8, 1.5, 14.5, 8)
+        path.quadTo(8, 14.5, 1.5, 8)
+        p.drawPath(path)
+        p.setBrush(color)
+        p.drawEllipse(QPointF(8, 8), 2.2, 2.2)
+    elif name == "key":  # API key status
+        p.drawEllipse(QPointF(5, 8), 3, 3)
+        p.drawLine(QPointF(8, 8), QPointF(14.5, 8))
+        p.drawLine(QPointF(12.5, 8), QPointF(12.5, 11))
+        p.drawLine(QPointF(14.5, 8), QPointF(14.5, 10.5))
     else:
         raise ValueError(f"unknown icon {name!r}")
 
 
 def make_icon(name: str, color: str = "#c9cddb") -> QIcon:
+    return QIcon(make_pixmap(name, color))
+
+
+def make_pixmap(name: str, color: str = "#c9cddb") -> QPixmap:
     pixmap = QPixmap(SIZE * 2, SIZE * 2)
     pixmap.setDevicePixelRatio(2)
     pixmap.fill(Qt.GlobalColor.transparent)
@@ -55,4 +71,4 @@ def make_icon(name: str, color: str = "#c9cddb") -> QIcon:
         _draw(name, painter, QColor(color))
     finally:
         painter.end()
-    return QIcon(pixmap)
+    return pixmap

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,8 +45,21 @@ def resolve_tesseract(configured: str = "") -> str:
     return str(bundled) if bundled.is_file() else ""
 
 
+DB_BACKENDS = ("sqlite", "postgres")
+
+
+def default_sqlite_path() -> Path:
+    """%LOCALAPPDATA%/AIMeetingCompanion/sessions.db: outside dist/ (a rebuild replaces that folder) and shared
+    by the exe and the source checkout, so `sessions`/`export` see every meeting."""
+    base = os.environ.get("LOCALAPPDATA")
+    root = Path(base) if base else Path.home() / "AppData" / "Local"
+    return root / "AIMeetingCompanion" / "sessions.db"
+
+
 @dataclass(frozen=True)
 class DbSettings:
+    backend: str = "sqlite"  # sqlite (one local file, nothing to install) | postgres
+    sqlite_path: str = ""  # empty = default_sqlite_path(); a relative path is relative to the app folder
     host: str = "127.0.0.1"
     port: int = 5432
     user: str = "postgres"
@@ -55,7 +69,22 @@ class DbSettings:
     pool_max: int = 10
     ssl_required: bool = False
 
+    @property
+    def is_sqlite(self) -> bool:
+        return self.backend == "sqlite"
+
+    def sqlite_file(self) -> Path:
+        if not self.sqlite_path:
+            return default_sqlite_path()
+        path = Path(self.sqlite_path).expanduser()
+        return path if path.is_absolute() else PROJECT_ROOT / path
+
+    def describe(self) -> str:
+        return f"SQLite file {self.sqlite_file()}" if self.is_sqlite else f"PostgreSQL at {self.host}:{self.port}/{self.name}"
+
     def url(self) -> URL:
+        if self.is_sqlite:
+            return URL.create("sqlite", database=str(self.sqlite_file()))
         return URL.create(
             "postgresql+psycopg",
             username=self.user,
@@ -131,15 +160,27 @@ def load_settings(env: Mapping[str, str] | None = None, *, require_api_key: bool
     if env is None:
         path = find_env_file()
         if path is None:
-            raise ConfigError(f"No .env file found. Copy .env.example to {PROJECT_ROOT / '.env'} and fill it in.")
-        env = {k: v or "" for k, v in dotenv_values(path).items()}
+            if require_api_key:
+                raise ConfigError(f"No .env file found. Copy .env.example to {PROJECT_ROOT / '.env'} and fill it in.")
+            env = {}  # run on defaults; the missing key shows in the overlay title
+        else:
+            env = {k: v or "" for k, v in dotenv_values(path).items()}
 
     api_key = env.get("ANTHROPIC_API_KEY", "").strip()
     if require_api_key and not api_key:
         raise ConfigError("ANTHROPIC_API_KEY is missing or empty in your .env file.")
 
     d = DbSettings()
+    # An older .env (written for Postgres) has DB_HOST but no DB_BACKEND: keep it on Postgres.
+    legacy_default = "postgres" if env.get("DB_HOST", "").strip() else d.backend
+    backend = _text(env, "DB_BACKEND", legacy_default).lower()
+    if backend == "postgresql":
+        backend = "postgres"
+    if backend not in DB_BACKENDS:
+        raise ConfigError(f"DB_BACKEND must be one of {', '.join(DB_BACKENDS)}, got {backend!r}")
     db = DbSettings(
+        backend=backend,
+        sqlite_path=env.get("DB_SQLITE_PATH", "").strip(),
         host=_text(env, "DB_HOST", d.host),
         port=_int(env, "DB_PORT", d.port),
         user=_text(env, "DB_USERNAME", d.user),

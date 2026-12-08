@@ -31,19 +31,21 @@ from ai_meeting_companion.core.events import (
 )
 from ai_meeting_companion import config
 from ai_meeting_companion.ui import tiles, win32
-from ai_meeting_companion.ui.icons import make_icon
+from ai_meeting_companion.llm.key_check import KEY_INVALID, KEY_UNREACHABLE, is_auth_error
+from ai_meeting_companion.ui.icons import make_icon, make_pixmap
 
 WIDTH, HEIGHT, MARGIN = 460, 580, 24
+TITLE = "Meeting Companion"
 POSITION_FILE = "overlay_position.json"
 HEARD_CHARS = 220
 
 AGENT_COLORS = {"conversor": "#7aa2f7", "screen_analyzer": "#9ece6a", "chat": "#bb9af7"}
-MUTED, ERROR_COLOR ="#8b90a0", "#f7768e"
+MUTED, ERROR_COLOR = "#8b90a0", "#f7768e"
+OK_COLOR, CHECKING_COLOR = "#9ece6a", "#565a6e"
 
 STYLE = """
 #panel { background: rgba(22, 24, 32, 235); border: 1px solid rgba(255,255,255,40); border-radius: 12px; }
 QLabel { color: #c9cddb; font-family: 'Segoe UI'; font-size: 9pt; }
-#title { color: #e6e8f2; font-weight: 600; font-size: 10pt; }
 #note { color: #8b90a0; }
 QTextBrowser { background: transparent; border: none; color: #e6e8f2; font-family: 'Segoe UI'; font-size: 10pt;
                selection-background-color: #3d59a1; }
@@ -69,6 +71,7 @@ class OverlayController(QObject):
     suggest_requested = pyqtSignal()
     quit_requested = pyqtSignal()
     move_tile = pyqtSignal(str)  # "left" | "right" | "up" | "down"
+    key_status = pyqtSignal(str)  # "" = key OK, else the problem to show in the title
 
 
 class OverlayWindow(QWidget):
@@ -88,8 +91,9 @@ class OverlayWindow(QWidget):
         self._hide_from_capture = hide_from_capture
         self._click_through = False
         self.capture_hidden = False
+        self.key_status = ""
 
-        self.setWindowTitle("Meeting Companion")
+        self.setWindowTitle(TITLE)
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool
         )
@@ -110,6 +114,7 @@ class OverlayWindow(QWidget):
         controller.focus_input.connect(self.focus_input)
         controller.suggest_requested.connect(self.request_suggestion)
         controller.move_tile.connect(self.move_to_tile)
+        controller.key_status.connect(self.set_key_status)
 
     # -- layout ---------------------------------------------------------
     def _build(self) -> None:
@@ -125,9 +130,10 @@ class OverlayWindow(QWidget):
         header = QWidget()
         row = QHBoxLayout(header)
         row.setContentsMargins(0, 0, 0, 0)
-        title = QLabel("Meeting Companion")
-        title.setObjectName("title")
-        self.capture_label = QLabel("")
+        # Status symbols instead of a title: eye = screen-share visibility, key = API key. Green ok, red problem.
+        self.capture_label = self._status_icon()
+        self.key_label = self._status_icon()
+        self._paint_status(self.key_label, "key", CHECKING_COLOR, "Checking API key...")
         self.suggest_button = self._icon_button("suggest", "Send what was heard to the Conversor for a suggested answer")
         self.suggest_button.clicked.connect(lambda _=False: self.controller.suggest_requested.emit())
         self.capture_button = self._icon_button("screenshot", "Capture the screen and have the Screen Analyzer solve it (same as the screenshot hotkey)")
@@ -139,7 +145,8 @@ class OverlayWindow(QWidget):
         clear.clicked.connect(self.clear)
         close = self._icon_button("quit", "Quit and save the session")
         close.clicked.connect(self.controller.quit_requested.emit)
-        for w in (title, self.capture_label):
+        row.setSpacing(4)
+        for w in (self.capture_label, self.key_label):
             row.addWidget(w)
         row.addStretch(1)
         for b in (self.suggest_button, self.capture_button, self.click_button, clear, close):
@@ -166,6 +173,19 @@ class OverlayWindow(QWidget):
         bottom.addWidget(self.input, 1)
         bottom.addWidget(QSizeGrip(self), 0, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignRight)
         col.addLayout(bottom)
+
+    @staticmethod
+    def _status_icon() -> QLabel:
+        label = QLabel()
+        label.setFixedSize(20, 24)
+        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        return label
+
+    @staticmethod
+    def _paint_status(label: QLabel, icon: str, color: str, tooltip: str) -> None:
+        label.setPixmap(make_pixmap(icon, color))
+        label.setToolTip(tooltip)
+        label.setProperty("status_color", color)  # read by tests
 
     @staticmethod
     def _icon_button(icon: str, tooltip: str) -> QPushButton:
@@ -253,11 +273,12 @@ class OverlayWindow(QWidget):
             self.capture_hidden = False
         else:
             self.capture_hidden = win32.set_capture_excluded(int(self.winId()), True)
-        # Silent when it works (or is switched off); only a refusal by Windows is worth header space.
-        failed = self._hide_from_capture and not self.capture_hidden
-        self.capture_label.setText("VISIBLE to screen share" if failed else "")
-        self.capture_label.setStyleSheet("color: #f7768e;")
-        self.capture_label.setVisible(failed)
+        if self.capture_hidden:
+            self._paint_status(self.capture_label, "eye", OK_COLOR, "Hidden from screen share and screenshots")
+        elif self._hide_from_capture:
+            self._paint_status(self.capture_label, "eye", ERROR_COLOR, "VISIBLE to screen share: Windows refused to hide the overlay")
+        else:
+            self._paint_status(self.capture_label, "eye", ERROR_COLOR, "VISIBLE to screen share (visible mode / OVERLAY_HIDE_FROM_CAPTURE=false)")
 
     # -- visibility / interaction -------------------------------------------
     def toggle_visibility(self) -> None:
@@ -326,6 +347,19 @@ class OverlayWindow(QWidget):
             self._append(meta, AGENT_COLORS.get(agent, "#c9cddb"), text)
         elif event.kind == ERROR:
             self._append(f"error · {event.payload.get('agent') or event.source}", ERROR_COLOR, text)
+            if is_auth_error(text):
+                self.set_key_status(KEY_INVALID)
+
+    def set_key_status(self, problem: str) -> None:
+        """Show an API key problem ("No API key", "Invalid API key", ...) next to the title; "" clears it.
+        The app keeps running so audio is still transcribed and saved; only the LLM answers need the key."""
+        self.key_status = problem
+        if problem:
+            fix = "check your network/proxy" if problem == KEY_UNREACHABLE else f"set ANTHROPIC_API_KEY in {config.PROJECT_ROOT / '.env'} and restart"
+            self._paint_status(self.key_label, "key", ERROR_COLOR, f"{problem}: {fix}")
+        else:
+            self._paint_status(self.key_label, "key", OK_COLOR, "API key works")
+        self.setWindowTitle(f"{TITLE} - {problem}" if problem else TITLE)  # not shown (frameless); for tools/tests
 
     def add_note(self, header: str, markdown: str, warning: bool = False) -> None:
         """A message from the app itself (not an agent), e.g. which context files were loaded."""

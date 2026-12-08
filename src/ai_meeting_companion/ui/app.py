@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import signal
 import sys
+import threading
 from typing import Callable, Sequence
 from uuid import UUID
 
@@ -12,6 +13,7 @@ from ai_meeting_companion.config import PROJECT_ROOT, Settings
 from ai_meeting_companion.core.agent import BaseAgent
 from ai_meeting_companion.core.bus import Bus
 from ai_meeting_companion.core.orchestrator import Orchestrator
+from ai_meeting_companion.llm.key_check import check_api_key
 from ai_meeting_companion.memory.session_memory import SessionMemory
 from ai_meeting_companion.session.store import SessionStore
 from ai_meeting_companion.ui.forwarder import BusForwarder
@@ -73,6 +75,17 @@ def run_overlay(
         folder = PROJECT_ROOT / settings.context_dir
         window.add_note("context", f"No context files: answers cannot use your resume. Add .md files to `{folder}` and restart.", warning=True)
     window.show()
+    # Off the GUI thread: the check is a network call (up to 10 s when offline).
+    def report_key() -> None:
+        problem = check_api_key(settings.anthropic_api_key)
+        if problem:
+            print(f"API key: {problem}", flush=True)
+        try:
+            controller.key_status.emit(problem)
+        except RuntimeError:  # the overlay was already closed
+            pass
+
+    threading.Thread(target=report_key, name="api-key-check", daemon=True).start()
     try:
         app.exec()
     finally:

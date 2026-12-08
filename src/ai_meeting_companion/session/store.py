@@ -6,7 +6,7 @@ from dataclasses import asdict, replace
 from typing import Any, Callable, Protocol
 from uuid import UUID, uuid4
 
-from sqlalchemy import create_engine, desc, func, select, text, update
+from sqlalchemy import Engine, create_engine, desc, event, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
@@ -93,11 +93,36 @@ CONNECT_TIMEOUT_SECS = 10
 KEEPALIVE_ARGS = {"keepalives": 1, "keepalives_idle": 10, "keepalives_interval": 5, "keepalives_count": 3}
 
 
+def _sqlite_engine(db: DbSettings) -> Engine:
+    path = db.sqlite_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # The logger writes from its own thread; `sessions`/`export` may read while a meeting is running (WAL).
+    engine = create_engine(db.url(), connect_args={"check_same_thread": False, "timeout": 30})
+
+    @event.listens_for(engine, "connect")
+    def _pragmas(dbapi_conn: Any, _record: Any) -> None:
+        cur = dbapi_conn.cursor()
+        cur.execute("PRAGMA foreign_keys=ON")
+        cur.execute("PRAGMA journal_mode=WAL")
+        cur.execute("PRAGMA synchronous=NORMAL")
+        cur.close()
+
+    return engine
+
+
 class SqlAlchemySessionStore:
-    """PostgreSQL store. Rows go through SQLAlchemy ORM models; callers only see the dataclasses in ``records``."""
+    """SQLite or PostgreSQL store (``DB_BACKEND``). Rows go through SQLAlchemy ORM models; callers only see the
+    dataclasses in ``records``."""
 
     def __init__(self, db: DbSettings, schema: str | None = None) -> None:
         self._schema = schema
+        if db.is_sqlite:
+            if schema:
+                raise ValueError("schemas are a PostgreSQL test feature")
+            self._engine = _sqlite_engine(db)
+            self._sessions = sessionmaker(self._engine, expire_on_commit=False)
+            Base.metadata.create_all(self._engine)
+            return
         # Without a timeout, a Postgres that is still starting (WSL/Docker just booted) hangs the app before any
         # window or message appears; with it, startup fails in seconds and the launcher shows the error.
         connect_args: dict[str, Any] = {"connect_timeout": CONNECT_TIMEOUT_SECS, **KEEPALIVE_ARGS}
@@ -135,12 +160,13 @@ class SqlAlchemySessionStore:
             return _to_thread(row)
 
     def add_message(self, thread_id: UUID, message: NewMessage) -> int:
-        # Bumping message_count takes the thread row lock, so seq is unique per thread.
+        # Bumping message_count takes the thread row lock (Postgres) or the database write lock (SQLite),
+        # so seq is unique per thread.
         with self._sessions.begin() as s:
             seq = s.execute(
                 update(ChatThread)
                 .where(ChatThread.id == thread_id)
-                .values(message_count=ChatThread.message_count + 1, updated_at=func.now())
+                .values(message_count=ChatThread.message_count + 1, updated_at=utcnow())
                 .returning(ChatThread.message_count)
             ).scalar_one_or_none()
             if seq is None:
@@ -158,11 +184,12 @@ class SqlAlchemySessionStore:
             return seq
 
     def end_thread(self, thread_id: UUID, summary: str | None = None) -> None:
+        now = utcnow()
         with self._sessions.begin() as s:
             s.execute(
                 update(ChatThread)
                 .where(ChatThread.id == thread_id)
-                .values(status="ended", summary=summary, ended_at=func.now(), updated_at=func.now())
+                .values(status="ended", summary=summary, ended_at=now, updated_at=now)
             )
 
     def get_thread(self, thread_id: UUID) -> Thread | None:
@@ -192,10 +219,12 @@ def open_store(
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
 ) -> SqlAlchemySessionStore:
-    """Open the Postgres store, retrying for ``wait_secs`` while the database is still coming up.
+    """Open the store. SQLite opens at once; Postgres is retried for ``wait_secs`` while it is still coming up.
 
     Postgres runs in a WSL container; the WSL VM stops when idle and boots again (10-40 s) when the first
     connection arrives, so the first attempt after a quiet spell often fails. Only connection errors are retried."""
+    if db.is_sqlite:
+        return factory(db)
     deadline = clock() + wait_secs
     while True:
         try:

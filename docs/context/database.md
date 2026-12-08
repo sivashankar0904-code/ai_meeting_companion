@@ -1,6 +1,8 @@
-# Database (PostgreSQL)
+# Database (SQLite by default, PostgreSQL optional)
 
-One `chat_thread` per meeting session; every event (transcript, OCR text, typed message, agent response) is a `chat_message`. All ids are `uuid` (`gen_random_uuid()`; the app also passes the event's uuid4 so an event keeps its id from bus to DB).
+`DB_BACKEND=sqlite` (default): one file, `%LOCALAPPDATA%\AIMeetingCompanion\sessions.db` unless `DB_SQLITE_PATH` says otherwise; WAL mode, foreign keys on, so `sessions`/`export` can read while a meeting writes. `DB_BACKEND=postgres`: the original Postgres setup, unchanged (retry/timeouts in `open_store` apply only to it). Added 2026-12-08 for the company laptop, which cannot install WSL/Docker/Postgres. There is no copy between the two; each laptop keeps its own history.
+
+One `chat_thread` per meeting session; every event (transcript, OCR text, typed message, agent response) is a `chat_message`. All ids are uuids made in Python (`uuid4`; the app passes the event's id so an event keeps it from bus to DB). Column types are dialect-neutral (`models/base.py`): `Uuid` (uuid on Postgres, 32-char text on SQLite), `JSON` with a `JSONB` variant on Postgres, `UtcDateTime` (timestamptz on Postgres; on SQLite stored as UTC and read back tz-aware). Timestamps are set in Python, not by `now()`. Existing Postgres tables created before this keep their server defaults; nothing relies on them.
 
 ## Code layout
 - `models/`: SQLAlchemy 2.0 ORM models (`base.py`, `chat_thread.py`, `chat_message.py`). The `metadata` column is the attribute `meta` (declarative reserves `metadata`). Tables are created with `Base.metadata.create_all` when the store starts; there are no migrations yet.

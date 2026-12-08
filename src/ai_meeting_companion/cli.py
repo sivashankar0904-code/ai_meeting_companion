@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from dataclasses import replace
 from pathlib import Path
 from uuid import UUID
 
@@ -20,6 +21,7 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--no-audio", action="store_true", help="disable audio capture")
     run.add_argument("--no-screen", action="store_true", help="disable the screenshot hotkey")
     run.add_argument("--no-overlay", action="store_true", help="terminal only, no overlay window")
+    run.add_argument("--visible", action="store_true", help="show the overlay in screenshots and screen share (for testing); overrides OVERLAY_HIDE_FROM_CAPTURE")
 
     sub.add_parser("sessions", help="list past sessions")
     sub.add_parser("devices", help="list microphones and the meeting-audio output device")
@@ -67,7 +69,10 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     try:
-        settings = load_settings(require_api_key=args.command == "run")
+        # A missing or wrong API key does not stop the app: the overlay title shows it (see llm/key_check.py).
+        settings = load_settings(require_api_key=False)
+        if getattr(args, "visible", False):
+            settings = replace(settings, overlay_hide_from_capture=False)
     except ConfigError as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)
         if getattr(sys, "frozen", False):  # no console in the exe
@@ -79,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "devices":
         return _print_devices()
 
-    store = open_store(settings.db)  # waits up to a minute for Postgres (WSL may still be booting)
+    store = open_store(settings.db)  # SQLite opens at once; Postgres is waited for up to a minute (WSL may be booting)
     try:
         if args.command == "run":
             from ai_meeting_companion.agents.factory import build_agents, load_docs, speech_terms
@@ -106,6 +111,10 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 thread_id = run_overlay(settings, store, build, title=args.title, context_files=docs.files)
             else:
+                from ai_meeting_companion.llm.key_check import check_api_key
+
+                if problem := check_api_key(settings.anthropic_api_key):
+                    print(f"WARNING: {problem}. Audio is still transcribed and saved, but no answers until ANTHROPIC_API_KEY in .env is fixed.")
                 print("Session running. Type a question and press Enter to chat, /suggest to send what was heard to the Conversor; Ctrl+C to stop.")
                 if not args.no_screen:
                     print(f"Screenshot hotkey: {settings.hotkey}")

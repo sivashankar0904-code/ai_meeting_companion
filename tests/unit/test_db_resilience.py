@@ -8,6 +8,8 @@ from ai_meeting_companion.config import DbSettings
 from ai_meeting_companion.core.orchestrator import _bounded
 from ai_meeting_companion.session.store import open_store
 
+PG = DbSettings(backend="postgres")
+
 
 def _down() -> OperationalError:
     return OperationalError("connect", {}, ConnectionRefusedError("postgres is starting"))
@@ -23,7 +25,7 @@ def test_open_store_retries_until_postgres_is_up():
         return "store"
 
     now = [0.0]
-    assert open_store(DbSettings(), factory=factory, sleep=lambda s: now.__setitem__(0, now[0] + s), clock=lambda: now[0]) == "store"
+    assert open_store(PG, factory=factory, sleep=lambda s: now.__setitem__(0, now[0] + s), clock=lambda: now[0]) == "store"
     assert len(calls) == 3
 
 
@@ -34,7 +36,7 @@ def test_open_store_gives_up_after_the_wait():
         raise _down()
 
     with pytest.raises(OperationalError):
-        open_store(DbSettings(), wait_secs=10, factory=factory, sleep=lambda s: now.__setitem__(0, now[0] + s), clock=lambda: now[0])
+        open_store(PG, wait_secs=10, factory=factory, sleep=lambda s: now.__setitem__(0, now[0] + s), clock=lambda: now[0])
 
 
 def test_open_store_does_not_retry_other_errors():
@@ -45,7 +47,7 @@ def test_open_store_does_not_retry_other_errors():
         raise ValueError("bad config")
 
     with pytest.raises(ValueError):
-        open_store(DbSettings(), factory=factory, sleep=lambda s: None)
+        open_store(PG, factory=factory, sleep=lambda s: None)
     assert len(calls) == 1
 
 
