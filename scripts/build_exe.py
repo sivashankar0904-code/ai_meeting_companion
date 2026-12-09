@@ -123,7 +123,7 @@ def build(args: argparse.Namespace) -> Path:
 # Left out of the project copy: environments, VCS, build output (dist lives inside the project, so copying it
 # would recurse), and personal data. ``context/`` is copied beside the exe on its own, and ``.env`` only via
 # --include-env.
-PROJECT_SKIP_TOP = {".venv", "venv", ".git", ".claude", ".pytest_cache", "build", "dist", "context", "projects", "data"}
+PROJECT_SKIP_TOP = {".venv", "venv", ".git", ".claude", ".pytest_cache", "build", "dist", "context", "projects", "data", "meeting_notes"}
 PROJECT_SKIP_ANY = {"__pycache__", ".env", "overlay_position.json", "selftest.txt"}
 
 

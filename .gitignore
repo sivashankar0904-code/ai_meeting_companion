@@ -26,3 +26,6 @@ prep/
 
 # Editor settings (local to each machine)
 .vscode/
+
+# Meeting notes written by the meeting-documenter agent (private), with its exports and run logs
+meeting_notes/
