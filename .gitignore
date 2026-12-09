@@ -23,3 +23,6 @@ projects/
 
 # Personal interview-prep pages and their data
 prep/
+
+# Editor settings (local to each machine)
+.vscode/
