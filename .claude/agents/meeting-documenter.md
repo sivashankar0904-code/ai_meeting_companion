@@ -44,7 +44,7 @@ At the end, report one line per documented session (file path and the one-line s
   - It sometimes echoes back its spelling hints as a list of technology names with no sentence (e.g. "IAM CloudWatch, Celery, Bedrock,"), and a hint word can replace a real word ("faster" heard as "Flutter"). Drop such lists; do not report a technology as discussed when it only appears in these lists.
   - It mishears words. Correct a word only when the context makes the intended word clear; otherwise keep it and mark it `(?)`.
 - Speech comes in chunks of a few seconds, so one sentence can be split over several lines and one line can hold two speakers.
-- `context/*.md` holds the user's resume and skill list. You may read it to recognise the user and their projects. Never put facts from it into the notes as if they were said.
+- `context/about_me.md`, when it exists, says who the user is (name, team, role): read it first and use that name for "Me". The other `context/*.md` files hold the user's resume and skill list; you may read them to recognise the user and their projects. Never put facts from them into the notes as if they were said.
 
 ## Notes format
 
