@@ -136,7 +136,8 @@ class Conversor(SpecialistAgent):
             "what is missing. Check 'Session so far' for what it refers to and for what the "
             "interviewee already said about their own work:\n" + "\n".join(lines)
         )
-        self._status(f"Conversor: sending {len(lines)} transcript line(s) to the model...")
+        if self.will_send:
+            self._status(f"Conversor: sending {len(lines)} transcript line(s) to the model...")
         try:
             self.ask(prompt, parent_id=pending[-1][2], exclude=[line[2] for line in pending])
         except Exception:

@@ -37,12 +37,27 @@ def find_env_file() -> Path | None:
     return Path(found) if found else None
 
 
+def tesseract_install_dirs() -> list[Path]:
+    """Where the Windows installer puts Tesseract: per user (no admin, e.g. winget --location) or for all users."""
+    dirs = []
+    if base := os.environ.get("LOCALAPPDATA"):
+        dirs.append(Path(base) / "Programs" / "Tesseract-OCR")
+    for var in ("ProgramFiles", "ProgramFiles(x86)"):
+        if base := os.environ.get(var):
+            dirs.append(Path(base) / "Tesseract-OCR")
+    return dirs
+
+
 def resolve_tesseract(configured: str = "") -> str:
-    """TESSERACT_CMD if set, else a ``tesseract/`` folder shipped next to the app, else "" (use PATH)."""
+    """TESSERACT_CMD if set, else a ``tesseract/`` folder shipped next to the app, else a standard install
+    folder, else "" (use PATH)."""
     if configured:
         return configured
-    bundled = PROJECT_ROOT / "tesseract" / "tesseract.exe"
-    return str(bundled) if bundled.is_file() else ""
+    for folder in [PROJECT_ROOT / "tesseract", *tesseract_install_dirs()]:
+        exe = folder / "tesseract.exe"
+        if exe.is_file():
+            return str(exe)
+    return ""
 
 
 DB_BACKENDS = ("sqlite", "postgres")
@@ -99,6 +114,7 @@ class DbSettings:
 @dataclass(frozen=True)
 class Settings:
     anthropic_api_key: str
+    ai_enabled: bool = True  # False = record-only: nothing is sent to Claude, the meeting is still saved
     conversor_model: str = "claude-haiku-5-5"
     conversor_fast: bool = False  # Anthropic fast mode; only valid with an Opus model (see llm/models.py)
     conversor_effort: str = ""  # low|medium|high|xhigh|max; empty = the model's default
@@ -193,6 +209,7 @@ def load_settings(env: Mapping[str, str] | None = None, *, require_api_key: bool
     s = Settings(anthropic_api_key=api_key)
     return Settings(
         anthropic_api_key=api_key,
+        ai_enabled=_flag(env.get("AI_ENABLED"), s.ai_enabled),
         conversor_model=_text(env, "CONVERSOR_MODEL", s.conversor_model),
         conversor_fast=_flag(env.get("CONVERSOR_FAST"), s.conversor_fast),
         conversor_effort=env.get("CONVERSOR_EFFORT", "").strip().lower(),

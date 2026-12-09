@@ -11,7 +11,10 @@ KEY_INVALID = "Invalid API key"
 KEY_UNREACHABLE = "API unreachable"
 
 # Phrases in an agent's error text that mean the key itself was refused (HTTP 401/403).
-_AUTH_MARKERS = ("AuthenticationError", "PermissionDeniedError", "invalid x-api-key", "authentication_error")
+_AUTH_MARKERS = (
+    "AuthenticationError", "PermissionDeniedError", "invalid x-api-key", "authentication_error",
+    "Anthropic authentication failed",  # langchain-anthropic, raised before any request when no key is set
+)
 
 
 def check_api_key(key: str, *, list_models: Callable[[str], object] | None = None) -> str:

@@ -21,6 +21,7 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--no-audio", action="store_true", help="disable audio capture")
     run.add_argument("--no-screen", action="store_true", help="disable the screenshot hotkey")
     run.add_argument("--no-overlay", action="store_true", help="terminal only, no overlay window")
+    run.add_argument("--no-ai", action="store_true", help="record only: transcribe, read the screen and save everything, but send nothing to Claude (no tokens); overrides AI_ENABLED")
     run.add_argument("--visible", action="store_true", help="show the overlay in screenshots and screen share (for testing); overrides OVERLAY_HIDE_FROM_CAPTURE")
 
     sub.add_parser("sessions", help="list past sessions")
@@ -73,6 +74,8 @@ def main(argv: list[str] | None = None) -> int:
         settings = load_settings(require_api_key=False)
         if getattr(args, "visible", False):
             settings = replace(settings, overlay_hide_from_capture=False)
+        if getattr(args, "no_ai", False):
+            settings = replace(settings, ai_enabled=False)
     except ConfigError as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)
         if getattr(sys, "frozen", False):  # no console in the exe
@@ -100,6 +103,7 @@ def main(argv: list[str] | None = None) -> int:
             build = lambda bus, memory: build_agents(  # noqa: E731
                 settings, bus, memory, audio=not args.no_audio, screen=not args.no_screen, terminal=not overlay, docs=docs
             )
+            print("AI: ON" if settings.ai_enabled else "AI: OFF (record only: everything is saved, nothing is sent to Claude; switch on with the AI button or /ai on)")
             print(f"Context files: {', '.join(docs.files) if docs else 'none (add resume/notes to ./' + settings.context_dir + ')'}")
             if overlay:
                 from ai_meeting_companion.ui.app import run_overlay
@@ -115,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
 
                 if problem := check_api_key(settings.anthropic_api_key):
                     print(f"WARNING: {problem}. Audio is still transcribed and saved, but no answers until ANTHROPIC_API_KEY in .env is fixed.")
-                print("Session running. Type a question and press Enter to chat, /suggest to send what was heard to the Conversor; Ctrl+C to stop.")
+                print("Session running. Type a question and press Enter to chat, /suggest to send what was heard to the Conversor, /ai off or /ai on to switch the AI; Ctrl+C to stop.")
                 if not args.no_screen:
                     print(f"Screenshot hotkey: {settings.hotkey}")
                 thread_id = Orchestrator(store, build, title=args.title).run_until_interrupted()

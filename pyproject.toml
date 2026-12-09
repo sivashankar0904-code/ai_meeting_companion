@@ -33,6 +33,16 @@ gpu = ["nvidia-cublas-cu12", "nvidia-cudnn-cu12"]
 
 [project.scripts]
 ai-meeting-companion = "ai_meeting_companion.cli:main"
+ai_meeting_companion = "ai_meeting_companion.cli:main"
+
+# `uv run` / `uv sync` install these groups by default, so a sync never removes the GPU libraries or the test/build tools
+# (the extras above are for plain pip).
+[dependency-groups]
+dev = ["pytest>=8", "pyinstaller>=6"]
+gpu = ["nvidia-cublas-cu12; sys_platform == 'win32'", "nvidia-cudnn-cu12; sys_platform == 'win32'"]
+
+[tool.uv]
+default-groups = ["dev", "gpu"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

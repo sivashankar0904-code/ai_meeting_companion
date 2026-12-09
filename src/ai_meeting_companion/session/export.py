@@ -25,7 +25,8 @@ def export_markdown(store: SessionStore, thread_id: UUID) -> str:
     for m in store.get_messages(thread_id):
         who = m.agent if m.role == "assistant" else m.source
         if m.role == "system":
-            who = f"error:{m.agent}"
+            reason = (m.metadata or {}).get("not_sent")
+            who = f"not sent ({reason}):{m.agent}" if reason else f"error:{m.agent}"
         elif m.speaker:
             who = f"{who} ({m.speaker})"
         elif channel := (m.metadata or {}).get("channel"):

@@ -6,8 +6,10 @@ from uuid import UUID
 from ai_meeting_companion.core.agent import BaseAgent
 from ai_meeting_companion.core.bus import Bus
 from ai_meeting_companion.core.events import (
+    AI_MODE,
     ERROR,
     LLM_RESPONSE,
+    NOT_SENT,
     SCREEN_TEXT,
     STATUS,
     SCREENSHOT_REQUEST,
@@ -46,6 +48,12 @@ def event_to_message(event: Event) -> NewMessage:
             id=event.id, role="system", source="agent", agent=p.get("agent") or event.source,
             message_content=event.text, metadata={"error": True}, created_at=event.ts,
         )
+    if event.kind == NOT_SENT:  # the request that would have gone to Claude, kept so it can be answered later
+        return NewMessage(
+            id=event.id, role="system", source="agent", agent=p.get("agent") or event.source,
+            message_content=event.text, parent_message_id=event.parent_id, model=p.get("model"),
+            metadata={"not_sent": p.get("reason") or True}, created_at=event.ts,
+        )
     metadata = {"channel": p["channel"]} if p.get("channel") else {}
     return NewMessage(
         id=event.id,
@@ -73,7 +81,7 @@ class SessionLogger(BaseAgent):
         super().start()
 
     def handle(self, event: Event) -> None:
-        if event.kind in (STATUS, SUGGEST_REQUEST, SCREENSHOT_REQUEST):
+        if event.kind in (STATUS, SUGGEST_REQUEST, SCREENSHOT_REQUEST, AI_MODE):
             return
         try:
             self.store.add_message(self.thread_id, event_to_message(event))

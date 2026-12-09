@@ -14,6 +14,7 @@ from ai_meeting_companion.agents.specialists.screen_analyzer import ScreenAnalyz
 from ai_meeting_companion.config import PROJECT_ROOT, Settings, resolve_tesseract
 from ai_meeting_companion.core.agent import BaseAgent
 from ai_meeting_companion.core.bus import Bus
+from ai_meeting_companion.llm.key_check import KEY_MISSING
 from ai_meeting_companion.llm.models import make_chat_model
 from ai_meeting_companion.memory.documents import ContextDocs, load_context_docs
 from ai_meeting_companion.memory.session_memory import SessionMemory
@@ -66,6 +67,10 @@ def build_agents(
             background=background, memory=memory, memory_chars=settings.session_memory_chars,
         ),
     ]
+    for agent in agents:  # requests that cannot or should not reach Claude are stored instead (SpecialistAgent.not_sent)
+        agent.ai_enabled = settings.ai_enabled
+        if not key.strip():
+            agent.key_problem = KEY_MISSING
     if terminal:  # console output and typed input; the overlay replaces both
         agents += [ConsolePrinter(bus), ManualInputAgent(bus)]
     if audio:

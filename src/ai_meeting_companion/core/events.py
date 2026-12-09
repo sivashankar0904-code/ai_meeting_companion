@@ -10,6 +10,8 @@ SCREEN_TEXT = "screen_text"
 USER_MESSAGE = "user_message"
 LLM_RESPONSE = "llm_response"
 ERROR = "error"
+AI_MODE = "ai_mode"  # AI switched on/off at runtime (overlay button, /ai); never logged
+NOT_SENT = "not_sent"  # a request kept in the DB instead of being sent to Claude (API key missing/refused)
 STATUS = "status"  # transient progress text for the UI; never logged
 SUGGEST_REQUEST = "suggest_request"  # user asks the Conversor for a suggestion now; never logged
 
@@ -21,7 +23,9 @@ SCREENSHOT_REQUEST = "screenshot_request"  # user asks for a screen capture now 
 #   user_message:  {"text"}
 #   llm_response:  {"text", "agent", "model", "input_tokens", "output_tokens", "latency_ms", "roles"?}
 #   error:         {"text", "agent"?}
+#   not_sent:      {"text", "agent", "model", "reason"}   text = the request that was not sent; parent_id = its input
 #   status:        {"text"}
+#   ai_mode:       {"text", "enabled"}   enabled=False: nothing goes to Claude, requests are stored as not_sent
 #   suggest_request: {}
 #   screenshot_request: {}
 

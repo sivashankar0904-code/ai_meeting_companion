@@ -62,22 +62,28 @@ def test_header_has_status_symbols_and_no_title():
 
     _, window = _overlay()
     assert not [label for label in window.findChildren(QLabel) if label.text() == "Meeting Companion"]
-    assert not window.key_label.pixmap().isNull()
-    assert window.key_label.property("status_color") == CHECKING_COLOR
+    assert not hasattr(window, "key_label")  # the key state is shown on the AI button
+    # eye then AI switch at the left of the header
+    row = window.capture_label.parentWidget().layout()
+    assert row.itemAt(0).widget() is window.capture_label and row.itemAt(1).widget() is window.ai_button
+    assert window.ai_button.property("status_color") == CHECKING_COLOR
 
 
-def test_key_symbol_turns_red_or_green():
-    from ai_meeting_companion.ui.overlay import ERROR_COLOR, OK_COLOR
+def test_ai_button_shows_the_key_state():
+    from ai_meeting_companion.ui.overlay import ERROR_COLOR, OK_COLOR, WARN_COLOR
 
     controller, window = _overlay()
     controller.key_status.emit(KEY_MISSING)
-    assert window.key_label.property("status_color") == ERROR_COLOR and "No API key" in window.key_label.toolTip()
+    assert window.ai_button.property("status_color") == WARN_COLOR and "No API key" in window.ai_button.toolTip()
 
     controller.key_status.emit(KEY_OK)
-    assert window.key_label.property("status_color") == OK_COLOR
+    assert window.ai_button.property("status_color") == OK_COLOR
 
     window.on_event(Event(kind=ERROR, source="conversor", payload={"text": "AuthenticationError: 401", "agent": "conversor"}))
-    assert window.key_status == KEY_INVALID and window.key_label.property("status_color") == ERROR_COLOR
+    assert window.key_status == KEY_INVALID and window.ai_button.property("status_color") == WARN_COLOR
+
+    window.set_ai_enabled(False)  # off wins over any key problem
+    assert window.ai_button.property("status_color") == ERROR_COLOR and "AI OFF" in window.ai_button.toolTip()
 
 
 def test_eye_symbol_is_red_in_visible_mode():

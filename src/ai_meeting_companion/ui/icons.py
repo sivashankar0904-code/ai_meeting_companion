@@ -48,11 +48,10 @@ def _draw(name: str, p: QPainter, color: QColor) -> None:
         p.drawPath(path)
         p.setBrush(color)
         p.drawEllipse(QPointF(8, 8), 2.2, 2.2)
-    elif name == "key":  # API key status
-        p.drawEllipse(QPointF(5, 8), 3, 3)
-        p.drawLine(QPointF(8, 8), QPointF(14.5, 8))
-        p.drawLine(QPointF(12.5, 8), QPointF(12.5, 11))
-        p.drawLine(QPointF(14.5, 8), QPointF(14.5, 10.5))
+    elif name == "ai":  # sparkle: the AI switch
+        p.setBrush(color)
+        p.drawPolygon(_polygon([(7, 1.5), (8.4, 5.6), (12.5, 7), (8.4, 8.4), (7, 12.5), (5.6, 8.4), (1.5, 7), (5.6, 5.6)]))
+        p.drawPolygon(_polygon([(12.5, 10), (13.2, 12), (15, 12.6), (13.2, 13.3), (12.5, 15), (11.8, 13.3), (10, 12.6), (11.8, 12)]))
     else:
         raise ValueError(f"unknown icon {name!r}")
 

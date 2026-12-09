@@ -39,6 +39,7 @@ def run_overlay(
         controller,
         opacity=settings.overlay_opacity,
         hide_from_capture=settings.overlay_hide_from_capture,
+        ai_enabled=settings.ai_enabled,
     )
 
     def agents(bus: Bus, memory: SessionMemory) -> list[BaseAgent]:
@@ -74,6 +75,8 @@ def run_overlay(
     else:
         folder = PROJECT_ROOT / settings.context_dir
         window.add_note("context", f"No context files: answers cannot use your resume. Add .md files to `{folder}` and restart.", warning=True)
+    if not settings.ai_enabled:
+        window.add_note("ai", "AI off: record only. The meeting is transcribed and saved; nothing is sent to Claude. Click the sparkle to switch it on.")
     window.show()
     # Off the GUI thread: the check is a network call (up to 10 s when offline).
     def report_key() -> None:

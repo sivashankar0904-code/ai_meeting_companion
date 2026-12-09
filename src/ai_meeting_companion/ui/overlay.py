@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (
 from ai_meeting_companion.core.events import (
     ERROR,
     LLM_RESPONSE,
+    NOT_SENT,
     SCREEN_TEXT,
     SCREENSHOT_REQUEST,
     STATUS,
@@ -29,8 +30,10 @@ from ai_meeting_companion.core.events import (
     USER_MESSAGE,
     Event,
 )
+from ai_meeting_companion.core.events import AI_MODE
 from ai_meeting_companion import config
 from ai_meeting_companion.ui import tiles, win32
+from ai_meeting_companion.agents.specialists.base import AI_OFF
 from ai_meeting_companion.llm.key_check import KEY_INVALID, KEY_UNREACHABLE, is_auth_error
 from ai_meeting_companion.ui.icons import make_icon, make_pixmap
 
@@ -41,7 +44,7 @@ HEARD_CHARS = 220
 
 AGENT_COLORS = {"conversor": "#7aa2f7", "screen_analyzer": "#9ece6a", "chat": "#bb9af7"}
 MUTED, ERROR_COLOR = "#8b90a0", "#f7768e"
-OK_COLOR, CHECKING_COLOR = "#9ece6a", "#565a6e"
+OK_COLOR, CHECKING_COLOR, WARN_COLOR = "#9ece6a", "#565a6e", "#e0af68"
 
 STYLE = """
 #panel { background: rgba(22, 24, 32, 235); border: 1px solid rgba(255,255,255,40); border-radius: 12px; }
@@ -84,6 +87,7 @@ class OverlayWindow(QWidget):
         publish: Callable[[Event], None] | None = None,
         opacity: float = 0.94,
         hide_from_capture: bool = True,
+        ai_enabled: bool = True,
     ) -> None:
         super().__init__()
         self.controller = controller
@@ -91,7 +95,8 @@ class OverlayWindow(QWidget):
         self._hide_from_capture = hide_from_capture
         self._click_through = False
         self.capture_hidden = False
-        self.key_status = ""
+        self.key_status: str | None = None  # None = still being checked, "" = works, else the problem
+        self.ai_enabled = ai_enabled
 
         self.setWindowTitle(TITLE)
         self.setWindowFlags(
@@ -130,10 +135,12 @@ class OverlayWindow(QWidget):
         header = QWidget()
         row = QHBoxLayout(header)
         row.setContentsMargins(0, 0, 0, 0)
-        # Status symbols instead of a title: eye = screen-share visibility, key = API key. Green ok, red problem.
+        # Left, instead of a title: eye = screen-share visibility (green hidden / red visible), then the AI switch,
+        # whose colour also carries the API key state (see _paint_ai). Off = record only: everything saved, no tokens.
         self.capture_label = self._status_icon()
-        self.key_label = self._status_icon()
-        self._paint_status(self.key_label, "key", CHECKING_COLOR, "Checking API key...")
+        self.ai_button = self._icon_button("ai", "")
+        self.ai_button.clicked.connect(lambda _=False: self.set_ai_enabled(not self.ai_enabled))
+        self._paint_ai()
         self.suggest_button = self._icon_button("suggest", "Send what was heard to the Conversor for a suggested answer")
         self.suggest_button.clicked.connect(lambda _=False: self.controller.suggest_requested.emit())
         self.capture_button = self._icon_button("screenshot", "Capture the screen and have the Screen Analyzer solve it (same as the screenshot hotkey)")
@@ -146,8 +153,8 @@ class OverlayWindow(QWidget):
         close = self._icon_button("quit", "Quit and save the session")
         close.clicked.connect(self.controller.quit_requested.emit)
         row.setSpacing(4)
-        for w in (self.capture_label, self.key_label):
-            row.addWidget(w)
+        row.addWidget(self.capture_label)
+        row.addWidget(self.ai_button)
         row.addStretch(1)
         for b in (self.suggest_button, self.capture_button, self.click_button, clear, close):
             row.addWidget(b)
@@ -311,6 +318,37 @@ class OverlayWindow(QWidget):
         if self._publish is not None:
             self._publish(Event(kind=USER_MESSAGE, source="overlay", payload={"text": text}))
 
+    def _paint_ai(self) -> None:
+        """Red = AI off (record only); green = on and the key works; amber = on but the key is missing/refused/
+        unreachable, so requests are only saved; grey = on, key still being checked at start."""
+        problem = self.key_status
+        if not self.ai_enabled:
+            color = ERROR_COLOR
+            tip = "AI OFF: record only. Everything is saved, nothing is sent to Claude. Click to switch the AI on."
+        elif problem is None:
+            color, tip = CHECKING_COLOR, "AI ON, checking the API key... Click for record-only mode (no tokens)."
+        elif problem:
+            fix = "check your network/proxy" if problem == KEY_UNREACHABLE else f"set ANTHROPIC_API_KEY in {config.PROJECT_ROOT / '.env'} and restart"
+            color = WARN_COLOR
+            tip = f"AI ON but {problem}: requests are only saved, not answered. To fix: {fix}. Click for record-only mode."
+        else:
+            color = OK_COLOR
+            tip = "AI ON, API key works: Suggest / Screenshot / typed questions go to Claude. Click for record-only mode (no tokens)."
+        self.ai_button.setIcon(make_icon("ai", color))
+        self.ai_button.setToolTip(tip)
+        self.ai_button.setProperty("status_color", color)  # read by tests
+
+    def set_ai_enabled(self, enabled: bool) -> None:
+        """Switch the AI for the rest of the session (the agents get an ai_mode event)."""
+        if enabled == self.ai_enabled:
+            return
+        self.ai_enabled = enabled
+        self._paint_ai()
+        if self._publish is not None:
+            self._publish(Event(kind=AI_MODE, source="overlay", payload={"text": f"AI {'on' if enabled else 'off'}", "enabled": enabled}))
+        self.add_note("ai", "AI on: requests go to Claude again." if enabled
+                      else "AI off: record only. The meeting is still transcribed and saved; nothing is sent to Claude.")
+
     def request_suggestion(self) -> None:
         if self._publish is not None:
             self._publish(Event(kind=SUGGEST_REQUEST, source="overlay", payload={"text": ""}))
@@ -333,7 +371,8 @@ class OverlayWindow(QWidget):
             shown = text if len(text) <= HEARD_CHARS else "..." + text[-HEARD_CHARS:]
             self.heard.setText(f"Heard{f' [{channel}]' if channel else ''}: {shown}")
         elif event.kind == SCREEN_TEXT:
-            self.screen_note.setText(f"Screen captured ({len(text)} characters), analysing...")
+            done = "analysing..." if self.ai_enabled else "saved (AI off)"
+            self.screen_note.setText(f"Screen captured ({len(text)} characters), {done}")
         elif event.kind == USER_MESSAGE:
             self._append("You", MUTED, text)
         elif event.kind == LLM_RESPONSE:
@@ -345,20 +384,27 @@ class OverlayWindow(QWidget):
                 part for part in (agent, event.payload.get("model"), f"{latency / 1000:.1f}s" if latency else None) if part
             )
             self._append(meta, AGENT_COLORS.get(agent, "#c9cddb"), text)
+        elif event.kind == NOT_SENT:
+            agent = event.payload.get("agent") or event.source
+            if agent == "screen_analyzer":
+                self.screen_note.setText("")
+            reason = event.payload.get("reason") or KEY_INVALID
+            if reason == AI_OFF:
+                if agent == "screen_analyzer":
+                    self.screen_note.setText("Screen text saved (AI off, not analysed)")
+            else:
+                self.set_key_status(reason)
+            self._append(f"not sent · {agent}", MUTED, f"{reason}: saved to the session instead of sending to Claude.")
         elif event.kind == ERROR:
             self._append(f"error · {event.payload.get('agent') or event.source}", ERROR_COLOR, text)
             if is_auth_error(text):
                 self.set_key_status(KEY_INVALID)
 
     def set_key_status(self, problem: str) -> None:
-        """Show an API key problem ("No API key", "Invalid API key", ...) next to the title; "" clears it.
+        """Record the API key state ("No API key", "Invalid API key", ...; "" = works) and show it on the AI button.
         The app keeps running so audio is still transcribed and saved; only the LLM answers need the key."""
         self.key_status = problem
-        if problem:
-            fix = "check your network/proxy" if problem == KEY_UNREACHABLE else f"set ANTHROPIC_API_KEY in {config.PROJECT_ROOT / '.env'} and restart"
-            self._paint_status(self.key_label, "key", ERROR_COLOR, f"{problem}: {fix}")
-        else:
-            self._paint_status(self.key_label, "key", OK_COLOR, "API key works")
+        self._paint_ai()
         self.setWindowTitle(f"{TITLE} - {problem}" if problem else TITLE)  # not shown (frameless); for tools/tests
 
     def add_note(self, header: str, markdown: str, warning: bool = False) -> None:

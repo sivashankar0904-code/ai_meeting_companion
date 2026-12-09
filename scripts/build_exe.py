@@ -21,7 +21,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
 ENTRY = ROOT / "scripts" / "exe_entry.py"
-DEFAULT_TESSERACT = Path(r"C:\Program Files\Tesseract-OCR")
+sys.path.insert(0, str(SRC))
+from ai_meeting_companion.config import tesseract_install_dirs  # noqa: E402
+
+# --tesseract-dir auto: the first standard install folder that has tesseract.exe (per-user install first).
+DEFAULT_TESSERACT = next(
+    (d for d in tesseract_install_dirs() if (d / "tesseract.exe").is_file()), Path(r"C:\Program Files\Tesseract-OCR")
+)
 
 # Packages that load files or DLLs dynamically, which PyInstaller's import analysis cannot see.
 COLLECT_ALL = [
@@ -35,7 +41,7 @@ EXCLUDES = ["tkinter", "matplotlib", "pytest", "IPython", "notebook"]
 
 HOW_TO = """AI Meeting Companion
 
-1. Copy .env.example to .env (in this folder) and fill in ANTHROPIC_API_KEY and the DB_* settings.
+1. Copy .env.example to .env (in this folder) and fill in ANTHROPIC_API_KEY.
 2. Put your resume / job description / notes (.md files) in the context\\ folder.
 3. Double-click {exe}. There is no window in the taskbar and no tray icon: the overlay appears
    top-right. Hotkeys (change them in .env):

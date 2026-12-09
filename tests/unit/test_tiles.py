@@ -62,7 +62,7 @@ def test_header_buttons_are_icons():
     app = QApplication.instance() or QApplication([])  # noqa: F841
     window = OverlayWindow(OverlayController())
     buttons = window.findChildren(QPushButton)
-    assert len(buttons) == 5
+    assert len(buttons) == 6  # AI switch, suggest, screenshot, click-through, clear, quit
     assert all(b.text() == "" and not b.icon().isNull() and b.toolTip() for b in buttons)
 
 
