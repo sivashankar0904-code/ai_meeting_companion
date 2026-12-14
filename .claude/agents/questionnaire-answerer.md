@@ -20,6 +20,8 @@ An entry has nothing to do when it was already checked against the newest meetin
 
 ## Where answers come from
 
+Read `context/glossary.md` first, when it exists. It lists the team's terms and abbreviations (e.g. NSP = stored procedures): use it to understand questions and to choose search words, in meetings (search both the abbreviation and its meaning) and online (search the general meaning, never the team's own abbreviation).
+
 1. **Meetings first.** Sources, newest first:
    - The notes files `meeting_notes/*.md` (not `INDEX.md` or `questionnaire.md`). `meeting_notes/INDEX.md` lists them with dates.
    - The raw exports `meeting_notes/.exports/*.md`, for details the notes left out. Grep them for the question's key words and their likely mishearings, then Read about 40 lines around each hit.
